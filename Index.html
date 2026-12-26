@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Мёртвый город</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #07090c;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-family: 'Courier New', monospace;
+    overflow: hidden;
+  }
+
+  #game-wrap {
+    width: 1000px;
+    height: 1000px;
+    position: relative;
+    transform-origin: center center;
+  }
+
+  #game {
+    position: absolute;
+    inset: 0;
+    background: #0b0e13;
+    border: 2px solid #1e2a36;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 0 60px rgba(0, 150, 220, 0.18);
+  }
+
+  #scene {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center;
+    transition: background-image 0.35s ease;
+  }
+
+  #grid {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    grid-template-rows: repeat(6, 1fr);
+    pointer-events: none;
+  }
+  .cell {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .transition {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    cursor: pointer;
+    background: rgba(150, 158, 170, 0.88);
+    color: #14181e;
+    font-family: 'Courier New', monospace;
+    font-weight: bold;
+    font-size: 13px;
+    padding: 5px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.35);
+    white-space: nowrap;
+    transition: background 0.15s, transform 0.15s;
+    user-select: none;
+    z-index: 5;
+  }
+  .transition:hover {
+    background: rgba(255, 255, 255, 0.97);
+    transform: translate(-50%, -50%) scale(1.07);
+  }
+
+  #panel {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #titlebar {
+    height: 38px;
+    background: #0c1016;
+    border-top: 1px solid #263444;
+    border-bottom: 1px solid #1a232e;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    user-select: none;
+  }
+  #location-title {
+    font-size: 14px;
+    color: #9fc4e0;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    text-shadow: 0 0 6px rgba(120, 190, 255, 0.35);
+  }
+  #collapse-btn {
+    color: #b9c8d6;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 8px;
+    border-radius: 4px;
+  }
+  #collapse-btn:hover {
+    color: #fff;
+    background: rgba(255,255,255,0.06);
+  }
+
+  #dialogue-body {
+    height: 150px;
+    background: linear-gradient(180deg, rgba(9,12,17,0.86) 0%, rgba(4,6,9,0.97) 100%);
+    display: flex;
+    align-items: center;
+    padding: 10px 18px;
+    transition: height 0.28s ease, padding 0.28s ease;
+    overflow: hidden;
+  }
+  #panel.collapsed #dialogue-body {
+    height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  #cat-canvas {
+    width: 118px;
+    height: 118px;
+    flex-shrink: 0;
+    margin-right: 18px;
+    image-rendering: pixelated;
+    filter: drop-shadow(0 0 7px rgba(170, 220, 255, 0.35));
+  }
+
+  #text-area {
+    flex: 1;
+    height: 100%;
+    display: flex;
+    align-items: center;
+  }
+  #dialogue-text {
+    font-size: 19px;
+    color: #e8f0f8;
+    line-height: 1.45;
+    text-shadow: 0 0 4px rgba(150, 200, 255, 0.35);
+    white-space: pre-wrap;
+  }
+  .cursor {
+    display: inline-block;
+    width: 3px;
+    height: 1em;
+    background: #a8d8ff;
+    margin-left: 3px;
+    vertical-align: text-bottom;
+    animation: blink 0.8s steps(1) infinite;
+    box-shadow: 0 0 6px #a8d8ff;
+  }
+  @keyframes blink {
+    0%, 50% { opacity: 1; }
+    51%, 100% { opacity: 0; }
+  }
+</style>
+</head>
+<body>
+
+<div id="game-wrap">
+  <div id="game">
+    <div id="scene"></div>
+    <div id="grid"></div>
+
+    <div id="panel">
+      <div id="titlebar">
+        <div id="location-title"></div>
+        <span id="collapse-btn">∨</span>
+      </div>
+      <div id="dialogue-body">
+        <canvas id="cat-canvas" width="160" height="160"></canvas>
+        <div id="text-area">
+          <div id="dialogue-text"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================== МАСШТАБ ================== */
+function fitGame() {
+  const wrap = document.getElementById('game-wrap');
+  const scale = Math.min(window.innerWidth / 1000, window.innerHeight / 1000);
+  wrap.style.transform = `scale(${scale})`;
+}
+window.addEventListener('resize', fitGame);
+fitGame();
+
+/* ================== ДАННЫЕ ================== */
+const LOCATIONS = {
+  dead_city: {
+    name: "Мёртвый город",
+    img: "https://catwar.net/cw3/spacoj/136384.jpg",
+    full: "Холодный ветер гоняет обрывки газет по пустым улицам. Город давно умер, но эхо прошлого всё ещё живёт в каждом переулке...",
+    short: "Центр территории. Ветер и тишина...",
+    links: [
+      { to: "empty_street", cell: [5, 4], label: "Пустая улочка" },
+      { to: "metro",        cell: [3, 5], label: "Станция метро «Площадь»" },
+      { to: "lep",          cell: [7, 5], label: "ЛЭП" }
+    ]
+  },
+  empty_street: {
+    name: "Пустая улочка",
+    img: "https://catwar.net/cw3/spacoj/136673.jpg",
+    full: "Узкий проход между жилыми блоками. В окнах ни одного огня — только тёмные провалы и снег на подоконниках.",
+    short: "Ответвление в жилые блоки...",
+    links: [
+      { to: "dead_city",   cell: [4, 5], label: "Мёртвый город" },
+      { to: "entrance",    cell: [5, 3], label: "Подъезд" },
+      { to: "gateway",     cell: [7, 3], label: "Подворотня" }
+    ]
+  },
+  entrance: {
+    name: "Подъезд",
+    img: "https://catwar.net/cw3/spacoj/147764.jpg",
+    full: "Облупившаяся краска на стенах, запах сырости. Где-то наверху скрипнула дверь, но, может, это просто ветер.",
+    short: "Локация, ведущая к жилым блокам...",
+    links: [
+      { to: "empty_street",   cell: [4, 5], label: "Пустая улочка" },
+      { to: "abandoned_room", cell: [7, 3], label: "Заброшенная комнатушка" }
+    ]
+  },
+  abandoned_room: {
+    name: "Заброшенная комнатушка",
+    img: "https://catwar.net/cw3/spacoj/147763.jpg",
+    full: "Старый матрас, разбросанные вещи и следы когтей на обоях. Кто-то жил здесь, пока не стало слишком поздно.",
+    short: "Сталкерская берлога той самой твари...",
+    links: [
+      { to: "entrance", cell: [3, 3], label: "Подъезд" },
+      { to: "kitchen",  cell: [7, 3], label: "Промёрзлая кухонка" }
+    ]
+  },
+  kitchen: {
+    name: "Промёрзлая кухонка",
+    img: "https://catwar.net/cw3/spacoj/147766.jpg",
+    full: "Ледяная корка покрыла стены. Кастрюли примёрзли к плите, а из крана свисает сосулька.",
+    short: "Склад ВТшек той самой твари...",
+    links: [
+      { to: "abandoned_room", cell: [4, 5], label: "Заброшенная комнатушка" }
+    ]
+  },
+  gateway: {
+    name: "Подворотня",
+    img: "https://catwar.net/cw3/spacoj/147771.jpg",
+    full: "Тесный дворик, заваленный железным хламом. В дальнем углу — тёмный лаз, от которого веет холодом.",
+    short: "Проходная локация, ведущая к складу ресурсов...",
+    links: [
+      { to: "empty_street", cell: [4, 5], label: "Пустая улочка" },
+      { to: "dark_closet",  cell: [7, 4], label: "Мрачная каморка" }
+    ]
+  },
+  dark_closet: {
+    name: "Мрачная каморка",
+    img: "https://catwar.net/cw3/spacoj/147772.jpg",
+    full: "Крошечное помещение, заставленное ящиками. В углу тускло блестят банки и какие-то припасы.",
+    short: "Склад ресурсов...",
+    links: [
+      { to: "gateway", cell: [5, 5], label: "Подворотня" }
+    ]
+  },
+  metro: {
+    name: "Станция метро «Площадь»",
+    img: "https://catwar.net/cw3/spacoj/147767.jpg",
+    full: "Мозаика на стенах потрескалась, эскалаторы стоят. Гулко капает вода, и эхо уходит в темноту туннеля.",
+    short: "Проходная локация, ведущая к «метро»...",
+    links: [
+      { to: "dead_city",   cell: [5, 4], label: "Мёртвый город" },
+      { to: "dark_tunnel", cell: [3, 5], label: "Тёмный перегон" }
+    ]
+  },
+  dark_tunnel: {
+    name: "Тёмный перегон",
+    img: "https://catwar.net/cw3/spacoj/147768.jpg",
+    full: "Кромешная тьма, только рельсы слабо отсвечивают. Где-то вдалеке слышен шорох — возможно, просто крысы.",
+    short: "Выполняет функцию «метро»...",
+    links: [
+      { to: "metro", cell: [5, 5], label: "Станция метро «Площадь»" }
+    ]
+  },
+  lep: {
+    name: "ЛЭП",
+    img: "https://catwar.net/cw3/spacoj/147773.jpg",
+    full: "Огромные опоры ЛЭП уходят в серое небо. Провода оборваны, и ветер тихо гудит в них, как в струнах.",
+    short: "Проходная локация, ведущая к боевой арене...",
+    links: [
+      { to: "dead_city",     cell: [5, 4], label: "Мёртвый город" },
+      { to: "crashed_plane", cell: [7, 5], label: "Упавший самолёт" }
+    ]
+  },
+  crashed_plane: {
+    name: "Упавший самолёт",
+    img: "https://catwar.net/cw3/spacoj/147774.jpg",
+    full: "Искореженный фюзеляж в снегу. Внутри темно и пусто, но кажется, что кто-то наблюдает из кабины пилота.",
+    short: "Боевая арена...",
+    links: [
+      { to: "lep", cell: [5, 5], label: "ЛЭП" }
+    ]
+  }
+};
+
+/* ================== СОСТОЯНИЕ ================== */
+let currentLoc = "dead_city";
+let visited = new Set();
+let typingTimer = null;
+let typingActive = false;
+
+let locProgress = {};
+Object.keys(LOCATIONS).forEach(id => {
+  locProgress[id] = { firstShown: false, shortDone: false };
+});
+
+let pendingText = null;
+
+/* ================== DOM ================== */
+const scene = document.getElementById('scene');
+const grid = document.getElementById('grid');
+const panel = document.getElementById('panel');
+const collapseBtn = document.getElementById('collapse-btn');
+const titleEl = document.getElementById('location-title');
+const textEl = document.getElementById('dialogue-text');
+
+/* ================== СЕТКА ================== */
+for (let r = 0; r < 6; r++) {
+  for (let c = 0; c < 10; c++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    grid.appendChild(cell);
+  }
+}
+
+/* ================== ПЕРЕХОДЫ ================== */
+function renderLinks(loc) {
+  document.querySelectorAll('.transition').forEach(el => el.remove());
+  const data = LOCATIONS[loc];
+  data.links.forEach(link => {
+    const btn = document.createElement('div');
+    btn.className = 'transition';
+    btn.textContent = link.label;
+    const leftPct = ((link.cell[0] + 0.5) / 10) * 100;
+    const topPct  = ((link.cell[1] + 0.5) / 6) * 100;
+    btn.style.left = leftPct + '%';
+    btn.style.top  = topPct + '%';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      goTo(link.to);
+    });
+    scene.appendChild(btn);
+  });
+}
+
+/* ================== ПЕРЕХОД ================== */
+function goTo(locId) {
+  currentLoc = locId;
+  const data = LOCATIONS[locId];
+  scene.style.backgroundImage = `url(${data.img})`;
+  renderLinks(locId);
+  titleEl.textContent = data.name;
+
+  const prog = locProgress[locId];
+  const isCollapsed = panel.classList.contains('collapsed');
+
+  let text, isShort, instant = false;
+
+  if (!prog.firstShown) {
+    text = data.full;
+    isShort = false;
+  } else {
+    text = data.short;
+    isShort = true;
+    if (prog.shortDone) {
+      instant = true;
+    }
+  }
+
+  if (isCollapsed && !instant) {
+    pendingText = { text, isShort, locId };
+    textEl.innerHTML = '';
+    return;
+  }
+
+  if (instant) {
+    renderInstant(text);
+    markShown(isShort, locId);
+  } else {
+    pendingText = null;
+    typeText(text, isShort, locId);
+  }
+}
+
+function markShown(isShort, locId) {
+  const prog = locProgress[locId];
+  if (isShort) prog.shortDone = true;
+  else prog.firstShown = true;
+}
+
+/* ================== МГНОВЕННЫЙ ВЫВОД ================== */
+function renderInstant(str) {
+  if (typingTimer) clearInterval(typingTimer);
+  typingActive = false;
+  textEl.innerHTML = '';
+  textEl.textContent = str;
+  const cursor = document.createElement('span');
+  cursor.className = 'cursor';
+  textEl.appendChild(cursor);
+}
+
+/* ================== ПЕЧАТЬ ================== */
+function typeText(str, isShort, locId) {
+  if (typingTimer) clearInterval(typingTimer);
+  typingActive = true;
+  textEl.innerHTML = '';
+  let i = 0;
+
+  typingTimer = setInterval(() => {
+    if (panel.classList.contains('collapsed')) {
+      clearInterval(typingTimer);
+      typingActive = false;
+      pendingText = { text: str, isShort, locId };
+      textEl.innerHTML = '';
+      return;
+    }
+
+    if (i < str.length) {
+      textEl.textContent = str.slice(0, i + 1);
+      i++;
+    } else {
+      clearInterval(typingTimer);
+      typingActive = false;
+      markShown(isShort, locId);
+
+      const cursor = document.createElement('span');
+      cursor.className = 'cursor';
+      textEl.appendChild(cursor);
+    }
+  }, 28);
+}
+
+/* ================== СВОРАЧИВАНИЕ ================== */
+collapseBtn.addEventListener('click', () => {
+  const wasCollapsed = panel.classList.contains('collapsed');
+  panel.classList.toggle('collapsed');
+  collapseBtn.textContent = panel.classList.contains('collapsed') ? '∧' : '∨';
+
+  if (wasCollapsed) {
+    if (pendingText) {
+      const { text, isShort, locId } = pendingText;
+      pendingText = null;
+      typeText(text, isShort, locId);
+      return;
+    }
+
+    if (textEl.textContent === '') {
+      const locId = currentLoc;
+      const prog = locProgress[locId];
+      const data = LOCATIONS[locId];
+      if (!prog.firstShown) {
+        typeText(data.full, false, locId);
+      } else if (!prog.shortDone) {
+        typeText(data.short, true, locId);
+      }
+    }
+  }
+});
+
+/* ================== ПИКСЕЛЬНЫЙ КОТ ================== */
+const catCanvas = document.getElementById('cat-canvas');
+const ctx = catCanvas.getContext('2d');
+const W = catCanvas.width, H = catCanvas.height;
+
+let catState = {
+  blink: 0,
+  blinkTimer: 0,
+  nextBlink: 2000,
+  mouthOpen: 0
+};
+
+function drawPixelCat(blink, mouthOpen) {
+  ctx.clearRect(0, 0, W, H);
+  const G = 40;
+  const px = W / G;
+
+  function P(x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.floor(x) * px, Math.floor(y) * px, Math.ceil(w) * px, Math.ceil(h) * px);
+  }
+
+  const BLACK = '#000';
+  const WHITE = '#fff';
+
+  // Уши
+  for (let y = 0; y < 18; y++) {
+    const t = y / 18;
+    const w = 2 + t * 10;
+    P(10 - w/2, y, w, 1, BLACK);
+  }
+  for (let y = 0; y < 18; y++) {
+    const t = y / 18;
+    const w = 2 + t * 10;
+    P(30 - w/2, y, w, 1, BLACK);
+  }
+
+  // Голова
+  P(10, 16, 20, 4, BLACK);
+  P(8, 18, 24, 3, BLACK);
+  P(6, 20, 28, 4, BLACK);
+  P(4, 23, 32, 8, BLACK);
+  P(5, 31, 30, 5, BLACK);
+  P(8, 36, 24, 4, BLACK);
+  P(12, 39, 16, 2, BLACK);
+
+  // Усы
+  P(2, 27, 5, 1, BLACK);
+  P(1, 30, 6, 1, BLACK);
+  P(3, 33, 4, 1, BLACK);
+  P(33, 27, 5, 1, BLACK);
+  P(33, 30, 6, 1, BLACK);
+  P(33, 33, 4, 1, BLACK);
+
+  // Глаза
+  function drawEye(cxEye) {
+    const eyeW = 7;
+    const ey = 23;
+
+    if (blink > 0.5) {
+      P(cxEye - eyeW/2, ey + 3, eyeW, 1, WHITE);
+      return;
+    }
+
+    P(cxEye - eyeW/2, ey + 1, eyeW, 2, WHITE);
+    P(cxEye - eyeW/2 + 1, ey + 3, eyeW - 2, 1, WHITE);
+    P(cxEye - eyeW/2 + 2, ey + 4, eyeW - 4, 1, WHITE);
+
+    P(cxEye - eyeW/2, ey, eyeW, 1, BLACK);
+    P(cxEye - eyeW/2 + 1, ey - 1, eyeW - 2, 1, BLACK);
+
+    P(cxEye - 1, ey + 1, 2, 3, BLACK);
+    P(cxEye, ey + 4, 2, 1, BLACK);
+  }
+  drawEye(13);
+  drawEye(27);
+
+  // Нос
+  P(18, 31, 4, 1, WHITE);
+  P(19, 32, 2, 1, WHITE);
+
+  // Рот
+  const mouthY = 34;
+  if (mouthOpen > 0.15) {
+    const openH = 2 + Math.floor(mouthOpen * 3);
+    P(18, mouthY, 4, openH, WHITE);
+    P(19, mouthY + 1, 2, Math.max(1, openH - 1), BLACK);
+  } else {
+    P(19, mouthY, 2, 1, WHITE);
+    P(18, mouthY + 1, 1, 1, WHITE);
+    P(21, mouthY + 1, 1, 1, WHITE);
+  }
+}
+
+/* ================== АНИМАЦИЯ ================== */
+function animateCat(ts) {
+  if (ts > catState.nextBlink) {
+    catState.blinkTimer = 140;
+    catState.nextBlink = ts + 2200 + Math.random() * 2500;
+  }
+  if (catState.blinkTimer > 0) {
+    catState.blink = 1;
+    catState.blinkTimer -= 16;
+  } else {
+    catState.blink = 0;
+  }
+
+  if (typingActive) {
+    catState.mouthOpen = 0.5 + 0.5 * Math.abs(Math.sin(ts / 90));
+  } else {
+    catState.mouthOpen = 0;
+  }
+
+  drawPixelCat(catState.blink, catState.mouthOpen);
+  requestAnimationFrame(animateCat);
+}
+
+/* ================== СТАРТ ================== */
+requestAnimationFrame(animateCat);
+goTo('dead_city');
+</script>
+</body>
+</html>
